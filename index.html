@@ -1,5 +1,5 @@
 <!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-5I7EgY1EG34ErcU7PsAjyf8kNs+/PkZ71pFtRTh3mUg='; style-src 'sha256-QcBs4OLa1xwyY+Cuf+wSlaXaEOh9uE7CHYV+N1tGSOM='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2AjafvGuNsSSvgQ1GoTPTUr3ltfjy4SLEz8uapiBmb0='; style-src 'sha256-cjjq832a0HB5hfhGoVNkwcv0PRTrdRJEmbBhiIx9+GE='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
 <title>Эфир / Приём Морзе</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#f4f3ef;color:#202322;font:15px "Segoe UI",Arial,sans-serif;--line:#d4d4cc;--dim:#626660;--orange:#ff5a26}
 main{max-width:1190px;margin:auto;padding:0 32px 52px}
@@ -28,6 +28,19 @@ output{display:block;font:600 30px Consolas,monospace;margin-top:6px;letter-spac
 #report button{font-size:14px}p{line-height:1.6}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:center;padding:10px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--dim);font-size:13px}.scroll{overflow:auto}details{margin-top:16px}summary{padding:6px 0}#matrix td.bad{background:#ffddd0}
 @media(max-width:980px){.grid{gap:20px;grid-template-columns:1fr 285px}aside{padding-left:16px}main{padding:0 16px 28px}kbd{display:none}}
 @media(max-width:790px){.grid{display:block}aside{margin-top:24px;border:0;padding:0}header{height:65px;margin-bottom:15px}nav{display:none}.stats{grid-template-columns:repeat(2,1fr);gap:16px}.stats div+div{border:none;padding:0}.controls button{padding:6px;font-size:14px}.controls{gap:6px}#screen{padding:15px 14px 0}#keys{grid-template-columns:repeat(auto-fit,minmax(42px,1fr))}.legend small{font-size:12px}canvas{height:72px}#report button{font-size:12px}#screen .row{font-size:12px}}
+#keys .keyrow{display:contents}
+#keys button.muted{display:none}
+@media(max-width:790px),(pointer:coarse){
+ #keys{display:block;container-type:inline-size}
+ #keys .keyrow{display:flex;justify-content:center;gap:3px;margin-bottom:6px}
+ #keys button,#keys button.muted{display:block;flex:0 0 calc((100% - 33px)/12);padding:0;height:46px;max-width:58px;font:600 clamp(14px,4.5cqw,19px) Arial;border-radius:6px;touch-action:manipulation}
+ #keys .ten button{flex-basis:calc((100% - 27px)/10)}
+ #keys button.muted{color:#898b84;background:#e7e7e2;box-shadow:none;border-color:transparent}
+ #keys button:enabled:active{background:var(--orange)}
+ .legend small{display:none}
+ .controls{margin-bottom:12px}
+}
+@media(max-width:500px){#keys{margin-inline:-10px}#screen canvas{height:50px;margin:6px 0}}
 </style>
 <main><header><strong><svg width="44" height="26" viewBox="0 0 44 26" fill="currentColor"><path d="M0 11h6v6H0zm9-6h6v18H9zm9-5h6v26h-6zm9 7h6v12h-6zm9 4h8v6h-8z"/></svg>Эфир</strong><nav>Тренажёр Морзе</nav><a href="#report">Статистика ↘</a></header>
 <div class="grid"><section>
@@ -127,7 +140,24 @@ try{
 function parse(){return [...new Set($('custom').value.toUpperCase().replaceAll('Ё','Е').split('').filter(c=>code[c]))]}
 function setup(){
  letters=parse()
- $('keys').replaceChildren(...letters.map(c=>Object.assign(node('button',c),{disabled:true})))
+ const keys=$('keys')
+ keys.replaceChildren()
+ function rows(group,layout,cls=''){
+  if(!letters.some(c=>group.includes(c)))return
+  for(const line of layout){
+   const row=node('div','','keyrow '+cls)
+   for(const c of line){
+    const button=node('button',c,letters.includes(c)?'':'muted')
+    button.disabled=true
+    row.append(button)
+   }
+   keys.append(row)
+  }
+ }
+ rows(digits,['1234567890'],'ten')
+ rows(ru,['ЙЦУКЕНГШЩЗХЪ','ФЫВАПРОЛДЖЭ','ЯЧСМИТЬБЮ'])
+ rows(en,['QWERTYUIOP','ASDFGHJKL','ZXCVBNM'],'ten')
+ rows(marks,[marks],'ten')
  $('goal').textContent='Цель · '+sec(target)
  $('weak').disabled=letters.filter(c=>hist[c]).length<2
  $('start').disabled=!letters.length
@@ -146,7 +176,7 @@ function mode(p){
  phase=p
  draw()
  $('repeat').disabled=$('skip').disabled=p!=='wait'
- for(let b of $('keys').children)b.disabled=p!=='wait'&&p!=='tone'
+ for(let b of $('keys').querySelectorAll('button:not(.muted)'))b.disabled=p!=='wait'&&p!=='tone'
 }
 function show(t,h,cls=''){$('title').textContent=t;$('hint').textContent=h;$('title').className=cls}
 function sound(review=false){
