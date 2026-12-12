@@ -1,4 +1,5 @@
 <!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-5I7EgY1EG34ErcU7PsAjyf8kNs+/PkZ71pFtRTh3mUg='; style-src 'sha256-QcBs4OLa1xwyY+Cuf+wSlaXaEOh9uE7CHYV+N1tGSOM='; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'">
 <title>Эфир / Приём Морзе</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#f4f3ef;color:#202322;font:15px "Segoe UI",Arial,sans-serif;--line:#d4d4cc;--dim:#626660;--orange:#ff5a26}
 main{max-width:1190px;margin:auto;padding:0 32px 52px}
@@ -61,9 +62,31 @@ map(marks,'.-.-.- --..-- ..--.. -..-. -....- -...- .-.-. ---... .--.-.')
 let pending='',analyser,elapsed=0
 let hist={},stats={},all=false,letters=[],ctx,osc,gain,timer,tick,endAt,begin,ready,correct,replayed,phase='idle',target=3,block=[],recent=[],last=''
 const now=()=>performance.now(), sec=x=>x.toFixed(2).replace('.',',')+' с', pct=(a,b)=>b?Math.round(100*a/b)+'%':'—'
-try{hist=JSON.parse(localStorage.efir1||'{}')
- if(!localStorage.efir2){for(let s of Object.values(hist))if(s.err['?']){s.err['∅']=s.err['?'];delete s.err['?']}
- localStorage.efir1=JSON.stringify(hist);localStorage.efir2='1'}}catch{}
+function node(tag,text,cls=''){
+ const el=document.createElement(tag)
+ el.textContent=text
+ el.className=cls
+ return el
+}
+const record=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)
+const countOK=x=>Number.isSafeInteger(x)&&x>=0
+function readHistory(){
+ const data=JSON.parse(localStorage.getItem('efir1')||'{}')
+ if(!record(data))return
+ const legacy=!localStorage.getItem('efir2')
+ for(const [c,row] of Object.entries(data)){
+  if(!Object.hasOwn(code,c)||!record(row)||!record(row.err))continue
+  const {n,ok,fast,t,m,rep,err}=row
+  if(![n,ok,fast,m,rep].every(countOK)||!n||ok>n||fast>ok||fast>m||m+rep>n)continue
+  if(!Number.isFinite(t)||t<0||(!m&&t!==0))continue
+  if(Object.entries(err).some(([k,v])=>(k!=='∅'&&!Object.hasOwn(code,k))||!countOK(v)||!v))continue
+  if(Object.values(err).reduce((a,b)=>a+b,0)!==n-ok)continue
+  if(legacy&&err['?']){err['∅']=(err['∅']||0)+err['?'];delete err['?']}
+  hist[c]={n,ok,fast,t,m,rep,err}
+ }
+ if(legacy){localStorage.efir1=JSON.stringify(hist);localStorage.efir2='1'}
+}
+try{readHistory()}catch{}
 const canvas=$('signal'),pen=canvas.getContext('2d'),wave=new Uint8Array(2048)
 function draw(){
  const live=phase==='tone'||phase==='review'
@@ -91,12 +114,20 @@ function saveSettings(){
 }
 try{
  let a=JSON.parse(localStorage.efirSettings)
- if(a){['custom','speed','duration','tone','vol'].forEach((x,i)=>$(x).value=a[i]);$('set').selectedIndex=a[5];$('speed').oninput();$('tone').oninput()}
+ const within=(v,min,max)=>typeof v==='string'&&v.trim()!==''&&+v>=min&&+v<=max
+ if(Array.isArray(a)&&a.length===6&&typeof a[0]==='string'&&a[0].length<=512&&
+    [...a[0].toUpperCase()].some(c=>Object.hasOwn(code,c)||c==='Ё')&&
+    within(a[1],5,60)&&Number.isInteger(+a[1]*5)&&['0','60','180','300','600'].includes(a[2])&&
+    within(a[3],300,1200)&&Number.isInteger(+a[3])&&within(a[4],0,100)&&countOK(a[5])&&a[5]<sets.length){
+  $('custom').value=a[0];$('speed').value=String(+a[1]);$('duration').value=a[2]
+  $('tone').value=String(+a[3]);$('vol').value=String(+a[4]);$('set').selectedIndex=a[5]
+  $('speed').oninput();$('tone').oninput()
+ }
 }catch{}
 function parse(){return [...new Set($('custom').value.toUpperCase().replaceAll('Ё','Е').split('').filter(c=>code[c]))]}
 function setup(){
  letters=parse()
- $('keys').innerHTML=letters.map(c=>'<button disabled>'+c+'</button>').join('')
+ $('keys').replaceChildren(...letters.map(c=>Object.assign(node('button',c),{disabled:true})))
  $('goal').textContent='Цель · '+sec(target)
  $('weak').disabled=letters.filter(c=>hist[c]).length<2
  $('start').disabled=!letters.length
@@ -155,8 +186,9 @@ function answer(c){
  $('goal').textContent='Цель · '+sec(target)
  let result=correct+' · '+code[correct].replaceAll('.','•').replaceAll('-','−'),time=replayed?'повтор':c==='∅'?'пропуск':sec(t)
  last=(ok?'Верно · ':'Ответ '+c+' → ')+result+' · '+time
- recent.unshift('<span class="'+(ok?fast?'ok':'late':'bad')+'">'+(ok?correct:c+'→'+correct)+' '+time+'</span>')
- $('log').innerHTML=recent.slice(0,5).join('　')
+ recent.unshift(node('span',(ok?correct:c+'→'+correct)+' '+time,ok?fast?'ok':'late':'bad'))
+ recent.length=Math.min(recent.length,5)
+ $('log').replaceChildren(...recent.flatMap(el=>[el,'　']))
  show((ok?'Верно · ':'Было · ')+result,(ok?'':'Ваш ответ '+c+' · повтор сигнала · ')+time,ok?fast?'ok':'late':'bad')
  render()
  timer=setTimeout(ok?next:()=>sound(true),ok?430:240)
@@ -220,11 +252,25 @@ function render(){
  let pairs=cs.flatMap(c=>Object.entries(db[c].err).filter(([x])=>x!=='∅').map(([x,n])=>[n,c+' → '+x])).sort((a,b)=>b[0]-a[0])
  let slow=cs.filter(c=>db[c].m).sort((a,b)=>db[b].t/db[b].m-db[a].t/db[a].m)[0]
  $('diagnosis').textContent=(all?'История. ':'Текущая тренировка. ')+(cs.length?[(pairs.length?'Чаще всего путаете '+pairs[0][1]+' ('+pairs[0][0]+')':''),slow?'Дольше всего вспоминаете '+slow+' ('+sec(db[slow].t/db[slow].m)+')':''].filter(Boolean).join(' · ')||'Пока нет замеров.':'Здесь появятся ошибки и время реакции.')
- function table(head,body){return '<table><tr>'+head.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+body.join('')+'</table>'}
- $('table').innerHTML=cs.length?table(['Знак','Верно','Точность','Реакция','Вовремя','С повтором','Ошибки'],cs.map(c=>{
- let s=db[c];return '<tr><td><b>'+c+'</b></td><td>'+s.ok+'/'+s.n+'</td><td>'+pct(s.ok,s.n)+'</td><td>'+(s.m?sec(s.t/s.m):'—')+'</td><td>'+pct(s.fast,s.n)+'</td><td>'+s.rep+'</td><td>'+ (Object.entries(s.err).map(([x,n])=>x+' × '+n).join(', ')||'—')+'</td></tr>'
- })):'' 
- $('matrix').innerHTML=cols.length?table(['↓ / →',...cols],cs.map(c=>'<tr><th>'+c+'</th>'+cols.map(x=>db[c].err[x]?'<td class="bad">'+db[c].err[x]+'</td>':'<td>·</td>').join('')+'</tr>'))+'<small>∅ — не знаю</small>':'Ошибок нет'
+ function table(head,rows){
+  const el=document.createElement('table')
+  const header=el.insertRow()
+  for(const label of head)header.append(node('th',label))
+  for(const values of rows)el.insertRow().append(...values)
+  return el
+ }
+ $('table').replaceChildren()
+ if(cs.length)$('table').append(table(['Знак','Верно','Точность','Реакция','Вовремя','С повтором','Ошибки'],cs.map(c=>{
+  const s=db[c],errors=Object.entries(s.err).map(([x,n])=>x+' × '+n).join(', ')
+  const first=document.createElement('td')
+  first.append(node('b',c))
+  return [first,...[s.ok+'/'+s.n,pct(s.ok,s.n),s.m?sec(s.t/s.m):'—',pct(s.fast,s.n),s.rep,errors||'—'].map(v=>node('td',v))]
+ })))
+ if(!cols.length)$('matrix').textContent='Ошибок нет'
+ else $('matrix').replaceChildren(table(['↓ / →',...cols],cs.map(c=>[node('th',c),...cols.map(x=>{
+  const n=db[c].err[x]
+  return node('td',n||'·',n?'bad':'')
+ })])),node('small','∅ — не знаю'))
 }
 $('scope').onclick=()=>{all=!all;render()}
 $('clear').onclick=()=>{if(confirm('Удалить накопленную историю? Результаты текущей тренировки останутся на экране.')){hist={};try{localStorage.removeItem('efir1')}catch{}render();$('weak').disabled=true}}
